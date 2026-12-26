@@ -9,11 +9,15 @@ const app = require("../lib/js/checklist.js");
 const ROOT = path.resolve(__dirname, "..");
 const TOKENS = [
   "___TITLE___",
+  "___SAFETY_HTML___",
   "___SUMMARY___",
   "___APPLICABLE_TEXT___",
   "___QUESTIONS_HTML___",
   "___TASKS_HTML___",
   "___ROLES_HTML___",
+  "___DONE_COUNT___",
+  "___PRESETS_HTML___",
+  "___ROLES_TAB_ATTR___",
   "___DATA_JSON___",
 ];
 
@@ -192,7 +196,16 @@ function rulesText(title, questions, tasks) {
   lines.push("Tasks:");
   tasks.forEach(function (task, index) {
     lines.push(index + 1 + ". " + describeCondition(task, questions));
-    lines.push("   Section: " + (task.type || "Tasks"));
+    const room = task.section && String(task.section).trim();
+    const typeName = task.type && String(task.type).trim();
+    if (room) {
+      lines.push("   Section: " + room);
+      if (typeName && typeName !== room) {
+        lines.push("   Type: " + typeName);
+      }
+    } else {
+      lines.push("   Section: " + (typeName || "Tasks"));
+    }
     lines.push("   Role: " + (task.role || "Unassigned"));
     lines.push("   " + (task.task || ""));
     if (task.note) {
@@ -212,7 +225,20 @@ function escapeHtmlStatic(value) {
     .replace(/'/g, "&#x27;");
 }
 
-function renderStatic(title, questions, tasks) {
+function safetyHtml(exampleName) {
+  if (exampleName === "cleaning-checklist") {
+    return "";
+  }
+  return (
+    '\n        <p id="safety-notice" role="note" data-testid="safety-notice">\n' +
+    "            Leave smoke and CO alarms on and plugged in.\n" +
+    "            Do not turn them off or unplug them.\n" +
+    "            A phone alarm is only a reminder on your phone.\n" +
+    "        </p>"
+  );
+}
+
+function renderStatic(title, questions, tasks, presets) {
   const answers = app.defaultAnswers(questions);
   return {
     text: app.formatApplicableText(title, questions, tasks, answers),
@@ -220,6 +246,9 @@ function renderStatic(title, questions, tasks) {
     questionsHtml: app.renderQuestions(questions, answers),
     tasksHtml: app.renderTasks(tasks, answers, {}),
     rolesHtml: app.renderRoles(tasks, answers),
+    doneCount: app.doneCountText(tasks, answers, {}),
+    presetsHtml: app.renderPresets(presets),
+    rolesTabAttr: app.distinctRoleNames(tasks).length > 1 ? "" : " hidden",
   };
 }
 
@@ -275,9 +304,14 @@ function buildAll(examplesDir, templatePath) {
     }
     let questions;
     let tasks;
+    let presets = [];
     try {
       questions = readJson(questionsPath);
       tasks = readJson(tasksPath);
+      const presetsPath = path.join(directory, "presets.json");
+      if (fs.existsSync(presetsPath)) {
+        presets = readJson(presetsPath);
+      }
     } catch (err) {
       errors.push(err.message);
       return;
@@ -285,7 +319,21 @@ function buildAll(examplesDir, templatePath) {
     validate(name, questions, tasks).forEach(function (error) {
       errors.push(error);
     });
-    loaded.push({ directory: directory, questions: questions, tasks: tasks });
+    if (!Array.isArray(presets)) {
+      errors.push(name + ": presets.json must be a list");
+    } else {
+      presets.forEach(function (preset, index) {
+        const presetName = preset && preset.name !== undefined && preset.name !== null ? String(preset.name).trim() : "";
+        if (!preset || typeof preset !== "object" || Array.isArray(preset) || !presetName) {
+          errors.push(name + ": preset " + index + " needs a name");
+          return;
+        }
+        if (!preset.answers || typeof preset.answers !== "object" || Array.isArray(preset.answers)) {
+          errors.push(name + ": preset " + index + " needs answers");
+        }
+      });
+    }
+    loaded.push({ directory: directory, questions: questions, tasks: tasks, presets: presets });
   });
 
   if (errors.length) {
@@ -296,10 +344,11 @@ function buildAll(examplesDir, templatePath) {
     const directory = loaded[i].directory;
     const questions = loaded[i].questions;
     const tasks = loaded[i].tasks;
+    const presets = loaded[i].presets;
     const name = path.basename(directory);
     const title = titleFromSlug(name);
-    const rendered = renderStatic(title, questions, tasks);
-    const pieces = ["questionsHtml", "tasksHtml", "rolesHtml", "text", "summary"];
+    const rendered = renderStatic(title, questions, tasks, presets);
+    const pieces = ["questionsHtml", "tasksHtml", "rolesHtml", "text", "summary", "doneCount", "presetsHtml"];
     for (let piece = 0; piece < pieces.length; piece += 1) {
       if (rendered[pieces[piece]].indexOf("___") !== -1) {
         return [name + ": rendered " + pieces[piece] + " contains a template placeholder"];
@@ -307,12 +356,20 @@ function buildAll(examplesDir, templatePath) {
     }
     const page = fillTemplate(template, {
       "___TITLE___": escapeHtmlStatic(title),
+      "___SAFETY_HTML___": safetyHtml(name),
       "___SUMMARY___": escapeHtmlStatic(rendered.summary),
       "___APPLICABLE_TEXT___": escapeHtmlStatic(rendered.text),
       "___QUESTIONS_HTML___": rendered.questionsHtml,
       "___TASKS_HTML___": rendered.tasksHtml,
       "___ROLES_HTML___": rendered.rolesHtml,
-      "___DATA_JSON___": scriptJson({ title: title, questions: questions, tasks: tasks }),
+      "___DONE_COUNT___": escapeHtmlStatic(rendered.doneCount),
+      "___PRESETS_HTML___": rendered.presetsHtml,
+      "___ROLES_TAB_ATTR___": rendered.rolesTabAttr,
+      "___DATA_JSON___": scriptJson(
+        rendered.presetsHtml
+          ? { title: title, questions: questions, tasks: tasks, presets: presets }
+          : { title: title, questions: questions, tasks: tasks }
+      ),
     });
     writeText(path.join(directory, "checklist.html"), page);
     writeText(path.join(directory, "checklist.txt"), rulesText(title, questions, tasks));
