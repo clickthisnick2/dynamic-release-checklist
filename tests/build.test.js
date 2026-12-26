@@ -32,7 +32,7 @@ test("duplicate question ids fail validation", () => {
   const errors = build.validate(
     "cleaning",
     [
-      { id: 10, text: "Is the litterbox clean?" },
+      { id: 10, text: "Does the litterbox need cleaning?" },
       { id: 10, text: "Does the sofa need vacuuming?" },
     ],
     [{ task: "Clean litterbox", questionsRequiredYes: [10] }]
@@ -119,6 +119,16 @@ test("real examples build a safe travel page", () => {
   const preStart = page.indexOf('id="applicable-checklist-text"');
   const pre = page.slice(preStart, page.indexOf("</pre>", preStart));
   assert.equal(page.includes("<title>Travel checklist</title>"), true);
+  assert.equal(page.includes("Content-Security-Policy"), true);
+  assert.equal(page.includes("register-sw.js"), true);
+  assert.equal(page.includes('id="safety-notice"'), true);
+  assert.equal(page.includes('id="show-checklist"'), true);
+  assert.equal(page.includes("Show my checklist"), true);
+  assert.equal(page.includes('id="done-count"'), true);
+  assert.equal(page.includes('id="hide-done"'), true);
+  assert.equal(page.includes(">Start fresh<"), true);
+  assert.equal(page.includes("Quick tidy"), false);
+  assert.equal(page.includes('id="tab-roles" hidden'), false);
   assert.equal(page.includes("Is this a business trip?"), true);
   assert.equal(pre.includes("Leave smoke and CO alarms on and plugged in."), true);
   assert.equal(pre.includes("Set a phone alarm to wake up"), true);
@@ -148,4 +158,40 @@ test("real examples build a safe travel page", () => {
   const committedRules = fs.readFileSync(path.join(ROOT, "examples", "travel-checklist", "checklist.txt"), "utf8");
   assert.equal(page, committed);
   assert.equal(rules, committedRules);
+  const cleaningPage = fs.readFileSync(path.join(dest, "cleaning-checklist", "checklist.html"), "utf8");
+  const cleaningRules = fs.readFileSync(path.join(dest, "cleaning-checklist", "checklist.txt"), "utf8");
+  assert.equal(cleaningPage.includes('id="safety-notice"'), false);
+  assert.equal(cleaningPage.includes("Does the litterbox need cleaning?"), true);
+  assert.equal(cleaningPage.includes("Is the litterbox clean?"), false);
+  assert.equal(cleaningPage.includes("Show my checklist"), true);
+  assert.equal(cleaningPage.includes(">Kitchen<"), true);
+  assert.equal(cleaningPage.includes(">Laundry<"), true);
+  assert.equal(cleaningPage.includes(">Downstairs Bathroom<"), true);
+  assert.equal(cleaningPage.includes("Quick tidy"), true);
+  assert.equal(cleaningPage.includes("Full clean"), true);
+  assert.equal(cleaningPage.includes('data-testid="preset-quick-tidy"'), true);
+  assert.equal(cleaningPage.includes('id="tab-roles" hidden'), true);
+  assert.equal(cleaningPage.includes("Plug in eucalyptus air freshener"), true);
+  assert.equal(cleaningPage.includes("Load small plates sideways in the bottom rack, facing you."), true);
+  assert.equal(cleaningPage.includes("eucalpyous"), false);
+  assert.equal(cleaningPage.includes("Plugin in"), false);
+  assert.equal(cleaningRules.includes("Section: Kitchen"), true);
+  assert.equal(cleaningRules.includes("Wash Face"), true);
+  assert.equal(cleaningRules.includes("12. Do you need to shave?"), true);
+  const hotelPage = fs.readFileSync(path.join(dest, "hotel-checkout-checklist", "checklist.html"), "utf8");
+  assert.equal(hotelPage.includes('id="tab-roles" hidden'), false);
+  assert.equal(hotelPage.includes('id="tab-roles"'), true);
+  assert.equal(hotelPage.includes("Quick tidy"), false);
+  assert.equal(cleaningRules.includes("Does the litterbox need cleaning?"), true);
+  assert.equal(cleaningRules.includes("Is the litterbox clean?"), false);
+  const committedCleaning = fs.readFileSync(
+    path.join(ROOT, "examples", "cleaning-checklist", "checklist.html"),
+    "utf8"
+  );
+  const committedCleaningRules = fs.readFileSync(
+    path.join(ROOT, "examples", "cleaning-checklist", "checklist.txt"),
+    "utf8"
+  );
+  assert.equal(cleaningPage, committedCleaning);
+  assert.equal(cleaningRules, committedCleaningRules);
 });
